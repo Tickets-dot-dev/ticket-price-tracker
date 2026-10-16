@@ -1,0 +1,6 @@
+.env
+.venv
+.git
+*.db
+site
+event.json

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--ink-2); margin: 0 0 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); }
+  .legend li { display: flex; align-items: center; gap: 6px; }
+  .legend .sw { width: 14px; height: 3px; border-radius: 2px; }
+  .legend .now { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .plot { position: relative; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+         white-space: nowrap; display: none; z-index: 1; }
+  .tip b { display: block; margin-bottom: 4px; color: var(--ink); }
+  .tip div { display: flex; gap: 8px; align-items: center; color: var(--ink-2); }
+  .tip span.v { margin-left: auto; padding-left: 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--ink-2); padding: 40px 0; text-align: center; }
+  details { margin-top: 20px; }
+  summary { cursor: pointer; color: var(--ink-2); }
+  .tablewrap { overflow-x: auto; margin-top: 8px; }
+  table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
+  th, td { text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p class="sub" id="sub"></p>
+  <div class="card">
+    <ul class="legend" id="legend"></ul>
+    <div class="plot" id="plot"><div class="tip" id="tip"></div></div>
+  </div>
+  <details>
+    <summary>Show the data as a table</summary>
+    <div class="tablewrap"><table id="table"></table></div>
+  </details>
+  <footer id="footer"></footer>
+</main>
+<script>
+const DATA = __DATA__;
+const ev = DATA.event;
+const usd = v => v == null ? "–" : "$" + Math.round(v).toLocaleString("en-US");
+const when = d => d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const color = i => `var(--s${(i % 8) + 1})`;
+
+document.getElementById("title").textContent = `${ev.name} · cheapest all-in price`;
+document.getElementById("sub").textContent =
+  `${ev.venue || ""} · ${new Date(ev.eventDateUtc).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}`;
+document.getElementById("footer").textContent =
+  `Updated ${new Date(DATA.generatedAt).toLocaleString()} · ${DATA.history.length} captures · data from Tickets.dev`;
+
+// Series in a fixed order (the order the marketplaces were found), so colors never shift.
+const names = [...ev.marketplaces];
+for (const h of DATA.history) if (!names.includes(h.marketplace)) names.push(h.marketplace);
+const series = names.map((name, i) => ({
+  name, color: color(i),
+  // a marketplace with no listings reports a price of 0; that isn't a real price, so skip it
+  points: DATA.history.filter(h => h.marketplace === name && h.getInPrice != null && h.listingCount !== 0)
+    .map(h => ({ t: new Date(h.capturedAt), v: h.getInPrice }))
+    .sort((a, b) => a.t - b.t),
+}));
+
+// Legend with each marketplace's latest price.
+const legend = document.getElementById("legend");
+for (const s of series) {
+  const last = s.points[s.points.length - 1];
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="sw" style="background:${s.color}"></span>${s.name} <span class="now"></span>`;
+  li.querySelector(".now").textContent = last ? usd(last.v) : "no listings";
+  legend.appendChild(li);
+}
+
+// Table view: one row per run (captures less than 10 minutes apart), one column per marketplace.
+const runs = [];
+for (const h of DATA.history) {
+  const t = new Date(h.capturedAt), last = runs[runs.length - 1];
+  if (!last || t - last.t > 600e3) runs.push({ t, rows: [h] }); else last.rows.push(h);
+}
+const table = document.getElementById("table");
+table.innerHTML = `<tr><th>Captured</th>${names.map(n => `<th></th>`).join("")}</tr>`;
+names.forEach((n, i) => table.rows[0].cells[i + 1].textContent = n);
+for (const run of runs.reverse()) {
+  const tr = table.insertRow();
+  tr.insertCell().textContent = when(run.t);
+  for (const n of names) {
+    const h = run.rows.find(h => h.marketplace === n);
+    tr.insertCell().textContent = !h ? "–" : h.listingCount === 0 ? "none" : usd(h.getInPrice);
+  }
+}
+
+const plot = document.getElementById("plot");
+const tip = document.getElementById("tip");
+const all = series.flatMap(s => s.points);
+
+function niceStep(range, target) {
+  const raw = range / target, mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+}
+
+function draw() {
+  plot.querySelector("svg")?.remove();
+  if (!all.length) {
+    if (!plot.querySelector(".empty")) plot.insertAdjacentHTML("beforeend", `<p class="empty">No prices captured yet.</p>`);
+    return;
+  }
+  const W = Math.max(plot.clientWidth, 280), H = W < 500 ? 260 : 380;
+  const m = { top: 8, right: 12, bottom: 28, left: 52 };
+  const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
+
+  let t0 = Math.min(...all.map(p => +p.t)), t1 = Math.max(...all.map(p => +p.t));
+  if (t1 - t0 < 3600e3) { t0 -= 1800e3; t1 += 1800e3; }
+  // Lines compare change over time, so the price axis fits the data instead of starting at $0.
+  const vmin = Math.min(...all.map(p => p.v)), vmax = Math.max(...all.map(p => p.v));
+  const pad = Math.max((vmax - vmin) * 0.1, vmax * 0.05, 5);
+  const step = niceStep(vmax - vmin + 2 * pad, 5);
+  const ymin = Math.max(0, Math.floor((vmin - pad) / step) * step), ymax = Math.ceil((vmax + pad) / step) * step;
+  const x = t => m.left + (t - t0) / (t1 - t0) * iw;
+  const y = v => m.top + ih - (v - ymin) / (ymax - ymin) * ih;
+
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Cheapest all-in price over time, one line per marketplace");
+  const el = (tag, attrs, parent = svg) => {
+    const e = document.createElementNS(ns, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e); return e;
+  };
+
+  for (let v = ymin; v <= ymax + 1e-9; v += step) {
+    el("line", { x1: m.left, x2: W - m.right, y1: y(v), y2: y(v), stroke: v === ymin ? "var(--axis)" : "var(--grid)", "stroke-width": 1 });
+    el("text", { x: m.left - 8, y: y(v) + 4, "text-anchor": "end" }).textContent = usd(v);
+  }
+  const ticks = Math.max(1, Math.floor(iw / 160));
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + (t1 - t0) * i / ticks;
+    el("text", { x: x(t), y: H - 8, "text-anchor": i === 0 ? "start" : i === ticks ? "end" : "middle" })
+      .textContent = when(new Date(t));
+  }
+
+  for (const s of series) {
+    if (!s.points.length) continue;
+    el("path", { d: s.points.map((p, i) => `${i ? "L" : "M"}${x(+p.t)},${y(p.v)}`).join(""),
+                 fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    if (s.points.length === 1) {
+      const p = s.points[0];
+      el("circle", { cx: x(+p.t), cy: y(p.v), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 });
+    }
+  }
+
+  // Hover: crosshair at the nearest capture time, tooltip listing every marketplace.
+  const cross = el("line", { y1: m.top, y2: m.top + ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+  const dots = el("g", {});
+  const hit = el("rect", { x: m.left, y: 0, width: iw, height: H, fill: "transparent" });
+  const stamps = [...new Set(all.map(p => +p.t))].sort((a, b) => a - b);
+
+  function show(clientX) {
+    const r = svg.getBoundingClientRect(), px = (clientX - r.left) * W / r.width;
+    const t = stamps.reduce((a, b) => Math.abs(x(b) - px) < Math.abs(x(a) - px) ? b : a);
+    cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t)); cross.setAttribute("visibility", "visible");
+    dots.innerHTML = "";
+    const rows = [];
+    for (const s of series) {
+      // the capture from this run (within 10 minutes of the hovered time)
+      const p = s.points.find(p => Math.abs(+p.t - t) < 600e3);
+      rows.push({ s, v: p ? p.v : null });
+      if (p) el("circle", { cx: x(+p.t), cy: y(p.v), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }, dots);
+    }
+    rows.sort((a, b) => (a.v ?? Infinity) - (b.v ?? Infinity));
+    tip.innerHTML = `<b></b>` + rows.map(r =>
+      `<div><span class="sw" style="width:10px;height:3px;border-radius:2px;background:${r.s.color}"></span>${r.s.name}<span class="v">${usd(r.v)}</span></div>`).join("");
+    tip.querySelector("b").textContent = when(new Date(t));
+    tip.style.display = "block";
+    const left = x(t) * r.width / W;
+    tip.style.left = Math.min(Math.max(0, left + 12), plot.clientWidth - tip.offsetWidth) + "px";
+    if (left + 12 + tip.offsetWidth > plot.clientWidth) tip.style.left = Math.max(0, left - 12 - tip.offsetWidth) + "px";
+    tip.style.top = "8px";
+  }
+  function hide() { cross.setAttribute("visibility", "hidden"); dots.innerHTML = ""; tip.style.display = "none"; }
+  hit.addEventListener("pointermove", e => show(e.clientX));
+  hit.addEventListener("pointerdown", e => show(e.clientX));
+  hit.addEventListener("pointerleave", hide);
+
+  plot.insertBefore(svg, tip);
+}
+
+draw();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 100); });
+</script>
+</body>
+</html>
