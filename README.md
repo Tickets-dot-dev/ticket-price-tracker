@@ -75,6 +75,18 @@ fly secrets set TICKETS_DEV_KEY=tk_live_... DATABASE_URL=postgres://...
 fly deploy
 ```
 
+## Deploy on Railway
+
+`railway.json` runs it as one always-on service (`tracker.py --serve` on Railway's `$PORT`), using the Dockerfile. Add a Postgres database to the project, then set these variables:
+
+| Variable | Value |
+|---|---|
+| `TICKETS_DEV_KEY` | `tk_test_sandbox` to try it, then your `tk_live_` key |
+| `TRACK_EVENT` | Any marketplace event URL, or a search such as `eagles sphere` |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}`, so captures survive redeploys |
+
+Generate a domain for the service to see the chart.
+
 ## Tests
 
 ```bash

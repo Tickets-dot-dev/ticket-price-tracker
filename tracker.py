@@ -4,7 +4,7 @@ Usage:
     python tracker.py EVENT --estimate    # how many API credits the remaining schedule will use
     python tracker.py EVENT --once        # do a single run right now
     python tracker.py EVENT               # keep running on the schedule until the event starts
-    python tracker.py EVENT --serve 8080  # run on the schedule and serve the chart
+    python tracker.py EVENT --serve 8080  # run on the schedule and serve the chart (--serve alone uses $PORT)
 
 EVENT is any marketplace event URL (Ticketmaster, StubHub, SeatGeek, ...) or a
 search such as "eagles sphere". It's looked up once and remembered in
@@ -301,8 +301,8 @@ def main():
                         help="marketplace event URL or search (remembered after the first run)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="do a single run now")
-    mode.add_argument("--serve", type=int, metavar="PORT",
-                      help="run on the schedule and also serve the chart on this port")
+    mode.add_argument("--serve", type=int, metavar="PORT", nargs="?", const=int(os.environ.get("PORT", 8080)),
+                      help="run on the schedule and also serve the chart on this port (default: $PORT or 8080)")
     mode.add_argument("--estimate", action="store_true", help="estimate remaining API credits")
     args = parser.parse_args()
 
